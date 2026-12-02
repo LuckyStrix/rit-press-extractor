@@ -547,9 +547,9 @@ def _rows(page_no: int, lines: list[Line], month: str | None, default_month: str
 
 
 def is_unfinished(subject: str) -> bool:
-    """Does the subject stop mid-way: on a hyphen ("Manage-") or with a bracket or quote open?"""
+    """Does the subject stop mid-way: on a hyphen ("Manage-") or a comma, or with a bracket or quote open?"""
     s = subject.rstrip()
-    return s.endswith("-") and not s.endswith("--") or s.count("(") > s.count(")") \
+    return s.endswith(",") or s.endswith("-") and not s.endswith("--") or s.count("(") > s.count(")") \
         or (s.count('"') + s.count("“") + s.count("”")) % 2 == 1
 
 
@@ -608,6 +608,18 @@ def _row(page_no: int, i: int, ln: Line, text: str, month: str | None, height: f
                 _confs(subject_words))
 
 
+def _mend_days(rows: list[_Row]) -> None:
+    """A garbled date ("Tans. 1") between two rows of one day ("Jan. 11") has that day, when its own
+    day is a digit off it. A date read cleanly is left as typed, in order or not."""
+    off = lambda a, b: a in b or (len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 1)
+    for before, r, after in zip(rows, rows[1:], rows[2:]):
+        day = before.day
+        if r.day and day and day == after.day and r.day != day and r.abbr == before.abbr == after.abbr \
+                and re.match(rf"\W*(?!{r.abbr})[a-z]", r.printed, re.I) and off(str(r.day), str(day)):
+            r.flags.append(f"day read as {r.day} in '{r.printed}'; taken as {day}, like the rows around it")
+            r.day = day
+
+
 def parse_list_pages(pages: list[list[Line]], default_year: int | None = None,
                      default_month: int | None = None) -> ListResult:
     """Entries from a folder's list pages, in order. default_year and default_month are used
@@ -623,6 +635,7 @@ def parse_list_pages(pages: list[list[Line]], default_year: int | None = None,
         if header_year := _header_year(lines):
             years[header_year] += 1
 
+    _mend_days([r for r in all_rows if r.day])
     this_year = dt.date.today().year
     for r in all_rows:
         digits = re.sub(r"\D", "", r.year_raw or "")

@@ -303,3 +303,26 @@ def test_a_subject_with_a_mark_no_typewriter_types_is_flagged():
                                                                       "Summer Session of the School of Printing")])
     r = out.rows[0]
     assert r.subject_verified == "NO" and "subject has marks no typewriter types («)" in r.review_reasons
+
+
+def test_a_struck_over_co_op_read_as_co_of_is_flagged_though_every_engine_agrees():
+    """Box 3 folder 1 p131: "of" is in every release, so part by part the word seemed confirmed."""
+    names = ["James Baker", "Martin Levy", "Karen Gates", "John Ward", "Richard Hill"]
+    page = _second_read(list_page(*[f"Nov. 2, 1970 {n} - Co-op" for n in names], "Nov. 3, 1970 William Chapman - Co-of"), {})
+    out = assemble_folder("f1", [page, release_page("a.pdf", date="1970-11-03",
+                                                    opening="William Chapman son of Mr. Chapman has joined a co-op")])
+    r = out.rows[0]
+    assert r.subject_verified == "NO" and "'Co-of'" in r.review_reasons
+
+
+def test_a_digit_stuck_to_a_word_is_flagged_unless_the_release_spells_it_so():
+    page = _second_read(list_page("Nov. 2, 1970 Congressman to speak Aprill4"), {})
+    out = assemble_folder("f1", [page, release_page("a.pdf", opening="A congressman will speak at RIT on April 14")])
+    assert out.rows[0].subject_verified == "NO" and "'Aprill4'" in out.rows[0].review_reasons
+
+
+def test_a_subject_ending_on_a_comma_is_flagged_as_cut_short():
+    """Box 2 folder 3 p13: the wrapped last word ("chapter") was never read."""
+    page = _second_read(list_page("Nov. 2, 1970 Photographic Society Formed,"), {})
+    out = assemble_folder("f1", [page, release_page("a.pdf", opening="The Photographic Society was formed here")])
+    assert out.rows[0].subject_verified == "NO" and "cut short" in out.rows[0].review_reasons

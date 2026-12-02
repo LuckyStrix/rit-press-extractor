@@ -19,6 +19,7 @@ from .subjects import Match, Release, match_subjects
 
 SUBJECT_MIN_CONF = 85.0  # Tesseract's floor for the words of a subject read as "verified"
 TYPO_MIN_LEN, TYPO_MAX_OFF = 5, 2  # a subject word this long, this many letters off a release word
+COMMON_USES = 5  # a hyphenated word this many entries use is the list's own usual word
 WORD_MIN_LEN = 4  # shorter subject words (initials, abbreviations) are not looked up in the word list
 # A lowercase word this rare (wordfreq's Zipf scale; "and" is 7.4) is a misreading even when the
 # list knows it as some abbreviation ("pnd" where a ruled line crosses "and"): abbreviations are
@@ -63,17 +64,36 @@ def _release_words(release: Release) -> set[str]:
     return {k for w in " ".join([release.slug, release.text, release.body]).split() for k in word_parts(w)}
 
 
-def _subject_doubts(entry: ListEntry, release: Release) -> list[str]:
+def _common_words(entries: list[ListEntry]) -> set[str]:
+    """Hyphenated words the list itself uses again and again ("Co-op")."""
+    counts = Counter(word_key(w) for e in entries for w in e.subject.split() if len(word_parts(w)) > 1)
+    return {k for k, n in counts.items() if n >= COMMON_USES}
+
+
+def _is_seen(word: str, seen: set[str], joined: set[str]) -> bool:
+    """Does the release spell this word? Part by part where a dash joins two, but a short part turns
+    up by chance ("Co-of" in a release that says "co-op" and "of"), so then the whole word must."""
+    parts = word_parts(word)
+    return all(k in seen for k in parts) and (len(parts) == 1 or min(map(len, parts)) >= WORD_MIN_LEN
+                                              or word_key(word) in joined)
+
+
+def _subject_doubts(entry: ListEntry, release: Release, common: set[str] = frozenset()) -> list[str]:
     """The subject's words that may be misread. A word is sure when the release's own text (any
     page of it) spells it the same: it has then been read twice, independently.
     Otherwise Tesseract must have read it surely on the list, and, where other engines read the
     page too, one of them must have read the same letters. Words joined by a dash on the list
-    ("reception-Ellingson") are found part by part."""
+    ("reception-Ellingson") are found part by part. A hyphenated word a letter off one the list
+    uses again and again (common) is in doubt however surely it was read: a struck-over "Co-op"
+    reads as "Co-of" to every engine."""
     if not entry.word_confs:
         return [] if entry.min_conf >= SUBJECT_MIN_CONF else [entry.subject]
     seen = _release_words(release)
+    joined = {word_key(w) for w in " ".join([release.slug, release.text, release.body]).split()}
+    off = lambda w: len(word_parts(w)) > 1 and word_key(w) not in common and any(
+        len(c) == len(word_key(w)) and sum(x != y for x, y in zip(c, word_key(w))) == 1 for c in common)
     return [w for w, conf, also in entry.word_confs
-            if word_key(w) and not all(k in seen for k in word_parts(w)) and (conf < SUBJECT_MIN_CONF or also is False)]
+            if word_key(w) and not _is_seen(w, seen, joined) and (conf < SUBJECT_MIN_CONF or also is False or off(w))]
 
 
 def _subject_typos(entry: ListEntry, release: Release) -> list[tuple[str, str]]:
@@ -99,9 +119,13 @@ def _unknown_words(entry: ListEntry, release: Release) -> list[str]:
     A rare word in lowercase is in doubt too ("pnd", "ourse")."""
     names = {k for w in " ".join([release.slug, release.text, release.body]).split()
              if w[:1].isupper() for k in word_parts(w)}
+    spelled = {word_key(w) for w in " ".join([release.slug, release.text, release.body]).split()}
     unknown = []
     for w in entry.subject.split():
         for part in re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", w):
+            if re.search(rf"{re.escape(part)}\d", w) and len(part) >= RARE_LOWER_LEN and word_key(w) not in spelled:
+                unknown.append(w)  # a digit stuck to a word ("Aprill4"): one of its letters may be a digit too
+                break
             k = part.lower().removesuffix("'s")
             if k.replace("'", "") in names:
                 continue
@@ -140,7 +164,7 @@ def _apply_match(row: Row, match: Match, entries: list[ListEntry], release: Rele
         return
     row.subject = entry.subject
     typos = _subject_typos(entry, release)
-    doubts = [w for w in _subject_doubts(entry, release) if w not in {t for t, _ in typos}]
+    doubts = [w for w in _subject_doubts(entry, release, _common_words(entries)) if w not in {t for t, _ in typos}]
     unknown = [w for w in _unknown_words(entry, release) if w not in doubts and w not in {t for t, _ in typos}]
     if match.duplicate:
         _add_reasons(row, "another release in the folder reads the same and has the same subject; "

@@ -568,3 +568,14 @@ def test_the_rest_of_a_garbled_date_is_not_part_of_the_subject():
 
 def test_a_speck_beside_a_typed_dash_is_not_a_second_dash():
     assert parse_list_pages([page("Nov. 9, 1970 Dominic Zupparo — - ROTC")]).entries[0].subject == "Dominic Zupparo - ROTC"
+
+
+def test_a_garbled_date_between_two_rows_of_one_day_has_that_day():
+    """Box 2 folder 5: "Jan. 11" read as "Tans. 1" put the co-op releases' entry on the 1st."""
+    garbled = page("Nov. 11 Kenneth Ross", "Wov. 1 Co=op Students", "Nov. 11 Lance Fredericks", "Nov. 5 Late entry",
+                   "Nov. 11 Sports")
+    entries = parse_list_pages([garbled], 1970).entries
+    assert entries[1].date.day == 11 and any("like the rows around it" in f for f in entries[1].flags)
+    assert entries[3].date.day == 5  # read cleanly: left as typed
+    lines, days = column_page(("11", ["Kenneth Ross"], []), ("1", ["Students"], []), ("11", ["Lance"], []))
+    assert [e.date.day for e in parse_list_pages([with_days(lines, days)]).entries] == [11, 1, 11]  # no month to be garbled
