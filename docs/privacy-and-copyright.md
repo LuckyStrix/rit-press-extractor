@@ -10,7 +10,7 @@
 - **Nothing leaves your computer.** Photos, OCR text and results stay on the
   machine running the tool.
 - **The tool keeps very little.** Per release it keeps a date, five words, a short
-  subject tag and the first 40 words of the article (used to match list-page
+  subject tag and the first 60 words of the article (used to match list-page
   subjects), and, if you use phone capture, the photo itself.
 - **The photos and spreadsheets contain personal information** (names, sometimes
   addresses or phone numbers), so handle them like any other personal records.
@@ -59,7 +59,7 @@ also downloads packages, as with any software.
 | File | Contains | Where |
 |---|---|---|
 | Phone captures | full photos of the releases | `data/captures/` |
-| Results spreadsheets | dates, first five words, the subject, a short subject tag and the first 40 article words, file names, review notes | wherever you point `-o` (keep them in `data/`) |
+| Results spreadsheets | dates, first five words, the subject, a short subject tag and the first 60 article words, file names, review notes | wherever you point `-o` (keep them in `data/`) |
 | Unmatched-subjects report | list-page subject lines no release claimed, with their dates | next to the results file, `<name>_unmatched_subjects.csv` |
 | Run log | the list pages as read, each release's date, first words and subject, and any errors | next to the results file, `<name>_log.txt` (replaced by each run) |
 | Answer keys | your typed dates and first five words | `data/truth.csv` |

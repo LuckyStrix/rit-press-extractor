@@ -208,3 +208,22 @@ def test_a_name_typed_without_a_space_before_capitals_still_matches():
     entries = [entry(4, "Jack SlutzkyNTID"), entry(4, "Opportunities for Disadvantages")]
     res = match_subjects([release("a", 4, text="Jack Slutzky, director and president of the NTID theatre")], entries)
     assert res.matches["a"].entry == 0 and res.matches["a"].confident
+
+
+def test_the_kept_opening_reaches_the_words_that_name_the_entry():
+    """Box 2 folder 5 p61: 40 words ended just before "orange laces", and the release took the
+    other Connelly entry, listed six days later."""
+    from extractor.pipeline import OPENING_WORDS
+
+    article = ("To the superstitious, it would seem that a twenty-five cent purchase is paying off for Rochester "
+               "Institute of Technology basketball star Tom Connelly. When things were not going particularly well for "
+               "Connelly, before Christmas, he bought himself a pair of orange laces for his sneakers. The next night, "
+               "he broke out of his slump.")
+    entries = [ListEntry(D(1971, 1, 13), "World Literature - NTID", "Jan. 13", 95.0, 0, 13),
+               ListEntry(D(1971, 1, 13), "Connelly Orange Shoe Laces Sports", "Jan. 13", 95.0, 0, 13),
+               ListEntry(D(1971, 1, 19), "Basketball Connelly", "Jan. 19", 95.0, 0, 19),
+               ListEntry(D(1971, 1, 20), "Wrestling", "Jan. 20", 95.0, 0, 20)]
+    releases = [Release(0, D(1971, 1, 13), True, "", '"World Literature" is the topic of a new course'),
+                Release(1, D(1971, 1, 13), True, "", " ".join(article.split()[:OPENING_WORDS])),
+                Release(2, D(1971, 1, 19), True, "", "Rochester Institute of Technology basketball star Connelly")]
+    assert match_subjects(releases, entries).matches[1].entry == 1

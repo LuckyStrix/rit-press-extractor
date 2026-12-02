@@ -20,7 +20,7 @@ from .preprocess import clean_page, deskew, flatten_page, normalize_size
 from .words import LANG_TO_TESS, detect_language
 
 LOW_RES_WIDTH = 1500
-OPENING_WORDS = 40  # article words kept to match list-page subjects against
+OPENING_WORDS = 60  # article words kept to match list-page subjects against; 80 or more bring in chance matches
 DAY_SURE, REREAD_SURE = 70, 90  # confidence of a list day read in its column, and of its re-read
 # The "Date" column is read several ways (in grey or not, and with white margins of several
 # widths around it): each reading drops or garbles different days, so they vote.

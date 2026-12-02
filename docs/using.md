@@ -84,7 +84,7 @@ Keep outputs in `data/`: it's private and never committed to git.
 | `needs_review` | `YES` if either field isn't verified, or anything else needs a look |
 | `review_reasons` | every reason, in plain words |
 | `subject`, `subject_verified`, `subject_match` | the subject from the folder's list page, whether the match is certain, and how it was found (`date+text`, `date`, `text`, `none`). Blank without a list page. A release no list entry fits (`none`, no subject) is not flagged for it: some releases were never listed; entries no release took go to the `_unmatched_subjects.csv` file |
-| `slug`, `opening_text` | the short tag under the date and the first 40 article words, kept so a list page added later can be matched without reading the photos again |
+| `slug`, `opening_text` | the short tag under the date and the first 60 article words, kept so a list page added later can be matched without reading the photos again |
 | `page_count`, `pages` | how many pages the release has, and which ones |
 | `folder` | the folder the pages came from |
 
