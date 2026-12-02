@@ -60,6 +60,7 @@ class MatchResult:
 def _tokens(text: str, parts: bool = False) -> list[str]:
     """parts: a hyphenated word also gives its parts (for a release's text, so that its
     "transportation-distribution" supports the subject "Transportation Seminar")."""
+    text = re.sub(r"(?<=[a-z]{2})(?=[A-Z]{3})", " ", text)  # "SlutzkyNTID", typed without its space
     text = re.sub(r"(?<=\w)['’](?=\w)", "", text.lower())  # "rit's" -> "rits"
     words = re.findall(r"[a-z0-9]+", re.sub(r"(?<=\w)-(?=\w)", "", text))  # "co-op" -> "coop"
     if parts:
@@ -128,7 +129,8 @@ def match_subjects(releases: list[Release], entries: list[ListEntry]) -> MatchRe
         (groups[r.date] if r.date in by_day else loose).append(r)
 
     for day, rels in groups.items():
-        _match_day(rels, by_day[day], scorer, matches, settled, touched)
+        near = [i for d in (-1, 1) for i in by_day.get(day + dt.timedelta(d), [])]
+        _match_day(rels, by_day[day], scorer, matches, settled, touched, near)
 
     # A release its own day's entries could not settle (the list's day can be misread, or a
     # day off) is tried against every entry still free, as is one whose date the list lacks.
@@ -211,7 +213,9 @@ def _same_text(rels: list[Release]) -> bool:
     return all(t and difflib.SequenceMatcher(None, texts[0], t).ratio() >= SAME_TEXT for t in texts)
 
 
-def _match_day(rels: list[Release], idxs: list[int], scorer: _Scorer, matches: dict, settled: set, touched: set) -> None:
+def _match_day(rels: list[Release], idxs: list[int], scorer: _Scorer, matches: dict, settled: set, touched: set,
+               near: list[int] = []) -> None:
+    """near: the entries listed a day before or after this one."""
     n, m = len(rels), len(idxs)
     score = np.array([[scorer.score(r, e) for e in idxs] for r in rels])
 
@@ -233,6 +237,13 @@ def _match_day(rels: list[Release], idxs: list[int], scorer: _Scorer, matches: d
             if len(own) == 1:
                 owners.remove(i)
                 claimed[own[0]] = [i]
+    # Nor does one share an entry when the day before or after lists a clearly better one: the
+    # list's date and the release's can differ by a day. It is left to the search by text.
+    for j, owners in claimed.items():
+        for i in list(owners):
+            elsewhere = max((scorer.score(rels[i], e) for e in near), default=0.0)
+            if len(owners) > 1 and elsewhere >= FALLBACK_MIN and elsewhere - score[i, j] >= MIN_MARGIN:
+                owners.remove(i)
     done_rels = {i for owners in claimed.values() for i in owners}
     for j, owners in claimed.items():
         copies = len(owners) > 1 and _same_text([rels[i] for i in owners])

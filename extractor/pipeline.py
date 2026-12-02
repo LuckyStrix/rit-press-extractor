@@ -1,6 +1,7 @@
 """Full per-page pipeline: clean up image -> two OCR engines -> fields -> reconciled row."""
 from __future__ import annotations
 
+import traceback
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 
@@ -11,7 +12,7 @@ from .layout import HEADER_CUE, body_words, choose_body_start, find_slug
 from .models import Line, Word
 from .pages import HEAD, PageSignals, has_release_header, page_signals
 from .listpage import (DAY_DRIFT, bare_day_column, confirm_words, day_column, days_in_order, has_month_line, header_band,
-                       is_list_page, missing_day_cells, vote_days, with_days, with_month_line)
+                       is_date_cell, is_list_page, missing_date_cells, missing_day_cells, vote_days, with_days, with_month_line)
 from .regions import find_regions, layout_available
 from .reread import regions_from, reread, reread_trocr
 from .extract import EngineReading, _alnum, _same_words, read_fields, reconcile_date, reconcile_words
@@ -91,6 +92,8 @@ class PageResult:
     # A list page's reading as a release, kept for a list page past the first page of its file:
     # list pages only ever lead a scan, so the folder pass uses this if a release comes before it.
     as_release: PageResult | None = None
+    failed: bool = False  # the page could not be read at all, so nothing is known about what it is
+    trace: str = ""  # the traceback of whatever went wrong reading the page, for the run log
 
 
 def process_page(img: Image.Image, file: str, page: int, item_number: str = "",
@@ -102,7 +105,10 @@ def analyze_page(img: Image.Image, file: str, page: int, item_number: str = "",
                  force_lang: str | None = None, opts: Options = Options(), detect_list: bool = True) -> PageResult:
     result = _process_page(img, file, page, item_number, force_lang, opts, detect_list)
     if result.list_lines is not None and page > 1:
-        result.as_release = analyze_page(img, file, page, item_number, force_lang, opts, detect_list=False)
+        try:
+            result.as_release = analyze_page(img, file, page, item_number, force_lang, opts, detect_list=False)
+        except Exception:  # only a fallback: failing must not lose the list reading
+            result.trace = "its fallback reading as a release failed:\n" + traceback.format_exc()
         return result
     row = result.row
     if row is not None and row.needs_review == "YES" and not opts.clean:
@@ -150,6 +156,9 @@ def _process_page(img: Image.Image, file: str, page: int, item_number: str = "",
         found, margin = detect_language(" ".join(ln.text for ln in english))
         if found == "en" and margin >= 2.0:
             tess_lang, lines = "eng", english
+    if not force_lang and tess_lang != "eng" and not ocr.language_installed(tess_lang, best):
+        reasons.append(f"page may be in {script} script, but Tesseract has no '{tess_lang}' data; read as English")
+        tess_lang, lines = "eng", None
     if best and not ocr.best_model_available(tess_lang):
         reasons.append(f"best model for '{tess_lang}' not installed (setup --tess-best); used standard model")
     if lines is None:
@@ -164,6 +173,10 @@ def _process_page(img: Image.Image, file: str, page: int, item_number: str = "",
     lang = "en"
     if force_lang or not detected or detected == "en":
         pass
+    elif margin >= 2.0 and detected in LANG_TO_TESS and tess_lang == "eng" \
+            and not ocr.language_installed(LANG_TO_TESS[detected], best):
+        # A page of names can look like another language ("van", "de"); it must not fail for that.
+        reasons.append(f"text may be '{detected}', but Tesseract has no '{LANG_TO_TESS[detected]}' data; read as English")
     elif margin >= 2.0 and detected in LANG_TO_TESS:
         lang = detected
         if tess_lang == "eng":
@@ -244,6 +257,11 @@ def read_list_page(page_img: Image.Image, lines: list[Line], lang: str = "eng", 
     lines = [_reread_line(page_img, ln, lang, best) for ln in lines]
     if not has_month_line(lines) and (band := header_band(lines)):  # sparse mode keeps it apart from its dotted rule
         lines = with_month_line(lines, ocr.tesseract_lines(page_img.crop(band), lang, psm=11, best=best))
+    for i, cell in missing_date_cells(lines):
+        found = ocr.tesseract_line(page_img, _padded(page_img, cell, (cell[3] - cell[1]) // 4), lang, best)
+        show(f"date cell re-read beside '{lines[i].text}'", found.text)
+        if is_date_cell(found.words):
+            lines[i] = Line(found.words + lines[i].words)
     box = box or day_column(lines)
     show("day column", box)
     if box:

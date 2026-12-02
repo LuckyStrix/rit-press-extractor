@@ -186,6 +186,14 @@ Type the box and folder once; the tool numbers the releases for you.
   page: the tool reads it page by page, finds the list page and the releases inside it, and
   cuts it into one named PDF per release. Every release in it gets that PDF's date.
 
+**Order.** Rows, release numbers and PDFs follow the order the pages were scanned in, whatever
+order the list page gives the subjects in. List pages get no number.
+
+**If something looks wrong**, open `<output>_log.txt` next to the results: it records the
+software versions, how each page was classed (list, release, failed), the list as it was read,
+every entry, and each release's match. It holds text from the pages, so share it with the same
+care as the results.
+
 Check the release boundaries before filing: a release the grouping split or joined wrongly
 shifts every number after it. The rows flagged `needs_review` say where the tool was unsure.
 

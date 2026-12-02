@@ -144,3 +144,11 @@ def test_a_slug_that_abbreviates_the_release_still_fits():
     second = sig(["RIT/ASEE CONFERENCE ~-add 1 -- be presented by William F. Halbleib",
                   "of the mechanical engineering department, at a dinner on Saturday."])
     assert [g.pages for g in group_pages([first, second])] == [[0, 1]]
+
+
+def test_an_add_line_under_a_letterhead_marks_a_later_page():
+    """Box 3 folder 1 p99: a second page typed on letterhead paper."""
+    s = sig(["a", "NEWS from ROCHESTER INSTITUTE OF TECHNOLOGY", "One Lomb Memorial Drive Rochester, New York 14623",
+             "SKATING BENEFIT", "--Add 1--", *BODY])
+    assert s.cont
+    assert not sig(["NEWS from ROCHESTER INSTITUTE OF TECHNOLOGY", "November 2, 1970", "a", "b", "Add 1 cup", *BODY]).cont

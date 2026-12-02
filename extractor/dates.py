@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -55,6 +56,10 @@ PATTERNS = [
     ("my", re.compile(rf"{_B}{_M}{_S}{_Y}{_E}", re.I)),
 ]
 
+# A month typed or read a letter or two wrong ("Novmeber 9, 1970"), tried only where no date is found.
+_MISSPELLED = re.compile(rf"{_B}(?P<m>[A-Za-z]{{5,10}})\s+{_D}{_S}{_Y}{_E}")
+MONTH_LIKENESS = 0.85
+
 RELEASE_CUES = re.compile(
     r"release|embargo|immediate|diffusion|publication|publicaci|divulga|veröffentlich|"
     r"sperrfrist|uitgifte|publicatie|pubblicazione|\bdated?\b",
@@ -84,7 +89,8 @@ def parse_dates_in_line(line: Line, index: int) -> list[DateFound]:
     text = line.text
     found: list[DateFound] = []
     taken: list[tuple[int, int]] = []
-    for kind, pattern in PATTERNS:
+    patterns = PATTERNS if any(p.search(text) for _, p in PATTERNS) else [("misspelled", _MISSPELLED)]
+    for kind, pattern in patterns:
         for m in pattern.finditer(text):
             if any(m.start() < e and s < m.end() for s, e in taken):
                 continue  # a more specific pattern already claimed this span
@@ -94,6 +100,12 @@ def parse_dates_in_line(line: Line, index: int) -> list[DateFound]:
             if kind in ("mdy", "dmy", "my"):
                 month = MONTHS[g["m"].lower()]
                 day = int(g["d"]) if g.get("d") else None
+            elif kind == "misspelled":
+                near = difflib.get_close_matches(g["m"].lower(), _MONTHS_BY_LANG["en"], 1, MONTH_LIKENESS)
+                if not near:
+                    continue
+                month, day = MONTHS[near[0]], int(g["d"])
+                flags.append(f"month reads '{g['m']}'; taken as {near[0].capitalize()}")
             elif kind == "iso":
                 month, day = int(g["a"]), int(g["b"])
             else:

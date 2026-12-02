@@ -61,6 +61,7 @@ also downloads packages, as with any software.
 | Phone captures | full photos of the releases | `data/captures/` |
 | Results spreadsheets | dates, first five words, the subject, a short subject tag and the first 40 article words, file names, review notes | wherever you point `-o` (keep them in `data/`) |
 | Unmatched-subjects report | list-page subject lines no release claimed, with their dates | next to the results file, `<name>_unmatched_subjects.csv` |
+| Run log | the list pages as read, each release's date, first words and subject, and any errors | next to the results file, `<name>_log.txt` (replaced by each run) |
 | Answer keys | your typed dates and first five words | `data/truth.csv` |
 | Models | OCR model files, no material of yours | `models/` |
 

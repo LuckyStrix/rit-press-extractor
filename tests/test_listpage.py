@@ -4,8 +4,8 @@ The garbled dates below are the kinds of misreads seen on real typed lists; name
 """
 import datetime as dt
 
-from extractor.listpage import (bare_day_column, day_column, days_in_order, has_month_line, is_list_page,
-                                missing_day_cells, parse_list_pages, vote_days, with_days, with_month_line)
+from extractor.listpage import (bare_day_column, day_column, days_in_order, has_month_line, is_date_cell,
+                                is_list_page, missing_date_cells, missing_day_cells, parse_list_pages, vote_days, with_days, with_month_line)
 from extractor.models import Line, Word
 
 from .test_units import layout_page, mkline_at, mkpage
@@ -529,3 +529,42 @@ def test_a_month_starting_one_wrapped_line_is_not_taken_for_the_page_month():
     days = {e.subject: e.date for e in result.entries}
     assert days["RIT receives Texaco Inc. grant of $1,500"] == dt.date(1970, 4, 16)
     assert days["RIT plans Earth Day"] == dt.date(1970, 4, 20)
+
+
+def _form(*rows: tuple[int, str, str]):
+    """A list with its dates typed at the start of each row, the subjects in a column of their own."""
+    lines = layout_page([(100, 100, "NEWS RELEASES SENT OUT"), (100, 160, "MONTH . November")])
+    lines.append(Line([w for x, t in ((150, "Date"), (900, "Subject"), (1600, "Additional Info."))
+                       for w in mkline_at(t, x, 220).words]))
+    for y, date, subject in rows:
+        lines.append(Line([w for x, text in ((100, date), (700, subject)) if text for w in mkline_at(text, x, y).words]))
+    return lines
+
+
+def test_an_undated_entry_a_pixel_closer_than_usual_is_not_joined_to_the_one_above():
+    """Box 3 folder 1 p2: evenly typed, and the OCR dropped two dates."""
+    subjects = ["Robert G. Truesdale - ROTC Advanced Cadets"] * 4
+    rows = [(300 + 50 * i, "Nov. 10", s) for i, s in enumerate(subjects)]
+    rows += [(499, "", "Joe Widay Athlete of the Week"), (549, "", "National Science Foundation grant"),
+             (600, "Nov. 11", "Football - Siena")]
+    entries = parse_list_pages([_form(*rows)], 1970).entries
+    assert [e.subject for e in entries[4:]] == ["Joe Widay Athlete of the Week", "National Science Foundation grant",
+                                                "Football - Siena"]
+
+
+def test_a_date_the_page_read_dropped_has_its_place_read_again():
+    lines = _form((300, "Nov. 10", "Roger J. Smith"), (350, "", "Joe Widay"), (400, "Nov. 11", "Football - Siena"),
+                  (450, "Nov. 11", "William Davies"), (500, "Nov. 12", "David Edney"), (550, "Nov. 12", "Worlds"))
+    (i, box), = missing_date_cells(lines)
+    assert lines[i].text == "Joe Widay" and box[0] <= 100 and box[2] < 700
+    assert is_date_cell(mkline_at("Nov. 11", 100, 350).words) and not is_date_cell(mkline_at("ee 1", 100, 350).words)
+
+
+def test_the_rest_of_a_garbled_date_is_not_part_of_the_subject():
+    lines = _form((300, "Nove 2 ,1 L970", "John M. Ward Co-op"), *[(350 + 50 * i, "Nov. 2, 1970", "Richard Hill Co-op")
+                                                                   for i in range(4)])
+    assert parse_list_pages([lines]).entries[0].subject == "John M. Ward Co-op"
+
+
+def test_a_speck_beside_a_typed_dash_is_not_a_second_dash():
+    assert parse_list_pages([page("Nov. 9, 1970 Dominic Zupparo — - ROTC")]).entries[0].subject == "Dominic Zupparo - ROTC"

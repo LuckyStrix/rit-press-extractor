@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
-from .listpage import ListEntry, is_unfinished, parse_list_pages, word_key, word_parts
+from .listpage import ListEntry, is_surely_list, is_unfinished, parse_list_pages, word_key, word_parts
 from .pages import group_pages
 from .pipeline import PageResult, Row
 from .subjects import Match, Release, match_subjects
@@ -45,6 +45,7 @@ class FolderOutput:
     consumed: set[tuple[str, int]]  # every (file, page) this output replaces in an existing CSV
     release_pages: list[list[tuple[str, int]]] = field(default_factory=list)  # (file, page) of each row's pages
     list_pages: list[tuple[str, int]] = field(default_factory=list)  # (file, page) of the list page(s)
+    entries: list[ListEntry] = field(default_factory=list)  # every list entry, matched or not
 
 
 def _add_reasons(row: Row, *reasons: str) -> None:
@@ -175,13 +176,15 @@ def _apply_match(row: Row, match: Match, entries: list[ListEntry], release: Rele
 
 def _leading_lists(pages: list[PageIn]) -> list[PageIn]:
     """List pages come before the releases in a scan, never among them: a page taken for a list
-    after a release of the same file is read as the release it is."""
+    after a release of the same file is read as the release it is. Not so the printed list form,
+    which is a list wherever it lies; nor does a page that could not be read count as a release."""
     after_release: set[str] = set()
     kept = []
     for p in pages:
-        if p.result.list_lines is not None and p.file in after_release and p.result.as_release is not None:
+        if p.result.list_lines is not None and p.file in after_release and p.result.as_release is not None \
+                and not is_surely_list(p.result.list_lines):
             p = replace(p, result=p.result.as_release)
-        if p.result.list_lines is None:
+        if p.result.list_lines is None and not p.result.failed:
             after_release.add(p.file)
         kept.append(p)
     return kept
@@ -214,6 +217,7 @@ def assemble_folder(folder: str, pages: list[PageIn]) -> FolderOutput:
     summary = {"list_pages": len(list_pages), "entries": 0, "releases": len(rows), "matched": 0,
                "ambiguous": 0, "no_subject": 0, "unmatched_entries": 0}
     unmatched: list[ListEntry] = []
+    entries: list[ListEntry] = []
     if list_pages:
         dates = [d for r in rows if (d := _as_date(r.release_date))]
         years, months = Counter(d.year for d in dates), Counter(d.month for d in dates)
@@ -230,7 +234,7 @@ def assemble_folder(folder: str, pages: list[PageIn]) -> FolderOutput:
         summary.update(entries=len(entries), matched=outcomes["matched"], ambiguous=outcomes["ambiguous"],
                        no_subject=outcomes["no_subject"], unmatched_entries=len(unmatched))
     consumed = {(p.file, p.page) for p in pages}
-    return FolderOutput(rows, unmatched, summary, consumed, members_of, [(p.file, p.page) for p in list_pages])
+    return FolderOutput(rows, unmatched, summary, consumed, members_of, [(p.file, p.page) for p in list_pages], entries)
 
 
 def _as_date(iso: str) -> dt.date | None:

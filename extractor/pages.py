@@ -26,6 +26,7 @@ _PAGE_NUMBER = [
 _CONTINUED = re.compile(r"\(?\bcont(?:inued|'d)\b\)?", re.I)
 # "RIT/Fillers --add 1--": a later page's slug and its page count, "add 1" being the second page
 _ADD = re.compile(r"\badd\W{0,4}([0-9lI]{1,2})\b", re.I)
+_ADD_ALONE = re.compile(r"^\W*add\W{0,4}[0-9lI]{1,2}\W*$", re.I)  # "--Add 1--" on a line of its own
 _TAG = re.compile(r"^\W*RIT\s*/\s*(.+?)(?:\W+add\b.*)?$", re.I)
 # Printed stationery appears only on a release's first page.
 LETTERHEAD = re.compile(r"\bone\s+lomb\s+memorial\b|\boffice\s+of\s+public\s+relations\b|\bsports\s+news\b"
@@ -73,7 +74,8 @@ def _continuation_cue(lines: list[Line], letterhead: bool) -> bool:
             m = pattern.search(text)
             if m and int(m.group(1)) >= 2:
                 return True
-    return False
+    # Under a letterhead the slug and "--Add 1--" stand lower; on a line of its own it is no body text.
+    return any(_ADD_ALONE.match(ln.text) for ln in lines[4:HEAD])
 
 
 def _end_marker(text: str) -> bool:

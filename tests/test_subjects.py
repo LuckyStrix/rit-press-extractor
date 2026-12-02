@@ -192,3 +192,19 @@ def test_a_release_sharing_a_general_entry_takes_the_entry_only_it_fits():
     res = match_subjects(releases, entries)
     assert res.matches["ross"].entry == 0 and not res.matches["ross"].shared
     assert all(res.matches[k].entry == 1 for k in ("welsh", "meyer"))
+
+
+def test_a_release_listed_the_day_after_does_not_share_a_worse_entry_of_its_own_day():
+    """Box 3 folder 1 p92: it was lumped in with p85, which then lost its subject too."""
+    entries = [entry(11, "Technical Education program - NTID"), entry(12, "John G. Scondras - Co-op")]
+    res = match_subjects([
+        release("a", 11, text="Technical educational programs of study at NTID, an education program for the deaf"),
+        release("b", 11, text="John G. Scondras, a technical education program student, has a co-op job")], entries)
+    assert (res.matches["a"].entry, res.matches["a"].shared) == (0, False)
+    assert (res.matches["b"].entry, res.matches["b"].method) == (1, "text")
+
+
+def test_a_name_typed_without_a_space_before_capitals_still_matches():
+    entries = [entry(4, "Jack SlutzkyNTID"), entry(4, "Opportunities for Disadvantages")]
+    res = match_subjects([release("a", 4, text="Jack Slutzky, director and president of the NTID theatre")], entries)
+    assert res.matches["a"].entry == 0 and res.matches["a"].confident

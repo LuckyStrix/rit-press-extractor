@@ -5,6 +5,7 @@ import argparse
 import os
 import re
 import sys
+import traceback
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -133,7 +134,7 @@ def _process_file(path: Path, lang, opts, only: int | None = None) -> list:
     def failed(page_no: int, reason: str):
         row = failed_row(path.name, item, reason)
         row.page = page_no
-        return page_no, PageResult(row, PageSignals(starts=True))  # a failed page stands alone
+        return page_no, PageResult(row, PageSignals(starts=True), failed=True, trace=traceback.format_exc())  # a failed page stands alone
 
     results = []
     pages = load_pages(path, only)
@@ -156,11 +157,20 @@ def _process_file(path: Path, lang, opts, only: int | None = None) -> list:
 def _finish_folder(folder_path: Path, pages: list, out: Path, naming_args=None) -> int:
     """Group a folder's pages into releases, attach list-page subjects, and replace the
     per-page rows written while it ran. Returns how many releases need review."""
+    from . import runlog
     from .folder import assemble_folder
     from .output import merge_rows, write_unmatched
 
     name = folder_path.name
     result = assemble_folder(name, pages)
+    try:
+        runlog.folder(out, name, pages, result)
+    except Exception as exc:  # the log is only for finding faults: it must not lose the results
+        print(f"could not log {name}: {exc}", file=sys.stderr, flush=True)
+    failed = [f"{p.file} p{p.page}" for p in pages if p.result.failed]
+    if failed:
+        print(f"  WARNING: {len(failed)} page(s) could not be read: {', '.join(failed)} "
+              f"(see {runlog.log_path(out).name})", flush=True)
     pdfs = {}
     naming = _naming_for(folder_path, naming_args)
     if naming:
@@ -266,7 +276,7 @@ def cmd_process(args) -> int:
     from .loader import find_inputs
     from .output import append_rows
 
-    from . import ocr
+    from . import ocr, runlog
 
     ocr.check_tesseract()
     _init_worker(1)
@@ -310,6 +320,7 @@ def cmd_process(args) -> int:
         print("--box/--folder name one physical folder, but the inputs span several folders. "
               "Run them separately, or name the folders like 'Box 12/Folder 3'.", file=sys.stderr)
         return 2
+    runlog.start(out, opts, args.jobs, args.lang)
     pool = None
     if args.jobs > 1 and _threads_suffice(opts):
         from concurrent.futures import ThreadPoolExecutor

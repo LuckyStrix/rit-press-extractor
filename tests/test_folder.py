@@ -1,4 +1,5 @@
 """The folder pass: pages -> releases, list-page subjects attached, problems flagged."""
+from extractor.catalog import Naming, apply_names
 from extractor.folder import PageIn, assemble_folder
 from extractor.models import Word
 from extractor.pages import PageSignals
@@ -200,11 +201,46 @@ def test_list_page_after_a_release_in_the_same_scan_is_read_as_a_release():
     """List pages lead a scan; one found among the releases (box 2 folder 5 p128) is a release."""
     lead = list_page("11/2 TVR Transportation")
     lead = PageIn("scan.pdf", 1, "", lead.result)
-    mistaken = PageIn("scan.pdf", 3, "", PageResult(None, PageSignals(), list_lines=lead.result.list_lines,
+    letterhead = layout_page([(100, 100, "NEWS from ROCHESTER INSTITUTE OF TECHNOLOGY"), (100, 160, "CORRECTION NOTICE")])
+    mistaken = PageIn("scan.pdf", 3, "", PageResult(None, PageSignals(), list_lines=letterhead,
                                                     as_release=release_page("scan.pdf", 3, "1970-11-03").result))
     out = assemble_folder("f", [lead, release_page("scan.pdf", 2), mistaken])
     assert out.list_pages == [("scan.pdf", 1)]
     assert [(r.file, r.page) for r in out.rows] == [("scan.pdf", 2), ("scan.pdf", 3)]
+
+
+def _in_scan(page: PageIn, number: int, as_release: PageResult | None = None) -> PageIn:
+    return PageIn("scan.pdf", number, "", PageResult(None, PageSignals(), list_lines=page.result.list_lines,
+                                                     as_release=as_release))
+
+
+def test_every_list_page_is_used_when_one_before_it_could_not_be_read():
+    """Box 3 folder 1: p2 of three list pages failed, counted as a release, and took p3 with it."""
+    failed = PageIn("scan.pdf", 2, "", PageResult(row("scan.pdf", 2, "", "NO", "processing failed"),
+                                                  PageSignals(starts=True), failed=True))
+    untitled = layout_page([(100, 100 + 60 * i, f"Nov. {n}, 1970 Football schedule {n}") for i, n in enumerate(range(3, 9))])
+    third = PageIn("scan.pdf", 3, "", PageResult(None, PageSignals(), list_lines=untitled,
+                                                 as_release=release_page("scan.pdf", 3).result))
+    out = assemble_folder("f", [_in_scan(list_page("Nov. 2, 1970 TVR"), 1), failed, third, release_page("scan.pdf", 4)])
+    assert out.list_pages == [("scan.pdf", 1), ("scan.pdf", 3)]
+
+
+def test_the_printed_list_form_is_a_list_wherever_it_lies():
+    late = _in_scan(list_page("Nov. 3, 1970 Football schedule"), 3, release_page("scan.pdf", 3).result)
+    out = assemble_folder("f", [_in_scan(list_page("Nov. 2, 1970 TVR"), 1), release_page("scan.pdf", 2), late])
+    assert out.list_pages == [("scan.pdf", 1), ("scan.pdf", 3)] and len(out.rows) == 1
+
+
+def test_releases_keep_the_order_they_were_scanned_in_whatever_the_list_s_order():
+    pages = [_in_scan(list_page("Nov. 2, 1970 Susan Wolf", "Nov. 3, 1970 Football schedule", "Nov. 9, 1970 Greg Enos"), 1),
+             release_page("scan.pdf", 2, "1970-11-09", opening="Greg Enos son of"),
+             release_page("scan.pdf", 3, "1970-11-02", opening="Susan Wolf of Rydal"),
+             release_page("scan.pdf", 4, "1970-11-03", opening="Football schedule has at")]
+    out = assemble_folder("f", pages)
+    assert [(r.page, r.subject) for r in out.rows] == [(2, "Greg Enos"), (3, "Susan Wolf"), (4, "Football schedule")]
+    pdfs = apply_names(out, Naming("3", "1"))
+    assert [(r.release_no, pdfs[r.file_name]) for r in out.rows] == [
+        ("1", [("scan.pdf", 2)]), ("2", [("scan.pdf", 3)]), ("3", [("scan.pdf", 4)])]
 
 
 def test_a_subject_word_spelled_a_letter_off_in_the_release_is_flagged_as_a_typo():

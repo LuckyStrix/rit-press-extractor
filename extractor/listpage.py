@@ -40,6 +40,8 @@ DAY_COLUMN_SLACK = 3  # line heights left of where most subjects start that a su
 DAY_COLUMN_ROWS = 0.8  # share of rows that start right of the "Date" heading on a list with a day column
 COLUMN_SLACK = 4  # notes start up to this many line heights left of their column's header word
 WRAP_PITCH = 0.75  # a wrapped line sits closer to the line above than this share of an entry's spacing
+EVEN_PITCH = 0.1  # a list is evenly typed when half its spacings differ by less than this share of the usual one
+PITCH_SLACK = 0.92  # on such a list a line a pixel or two closer is no wrap; a wrap is closer than this share
 SINGLE_SPACED = 1.8  # entries this many line heights apart are typed on consecutive lines
 WRAP_FULL = 0.7  # a line wraps only once it has filled this share of the subject column
 MONTH_ROWS = 2  # rows that must start with a month for it to be the page's, when the header's is unread
@@ -74,7 +76,7 @@ def _near(token: str, targets: tuple[str, ...] | list[str], cutoff: float = 0.75
     return bool(difflib.get_close_matches(token, targets, 1, cutoff))
 
 
-def is_list_page(lines: list[Line]) -> bool:
+def _has_title(lines: list[Line]) -> bool:
     for ln in lines[:6]:
         # Three different title words: a release letterhead's "New York ... NEWS RELEASE" is
         # news, news, releases.
@@ -82,6 +84,18 @@ def is_list_page(lines: list[Line]) -> bool:
                  if (close := difflib.get_close_matches(t, TITLE_WORDS, 1, 0.75))}
         if len(found) >= 3:
             return True
+    return False
+
+
+def is_surely_list(lines: list[Line]) -> bool:
+    """The printed list form: its title and its column headings both read. No release has both,
+    so such a page is a list wherever it lies in the scan."""
+    return _has_title(lines) and _header_row(lines) is not None
+
+
+def is_list_page(lines: list[Line]) -> bool:
+    if _has_title(lines):
+        return True
     rows = lines[3:]  # a list is nearly all dated rows even when its title is unreadable
     dated = sum(1 for ln in rows if _STRICT_ROW.match(ln.text) and _edit1(_STRICT_ROW.match(ln.text)["mon"].lower()))
     return len(rows) >= 5 and dated >= 0.6 * len(rows) or _is_continued_list(lines)
@@ -332,6 +346,31 @@ def missing_day_cells(lines: list[Line], column: Box) -> list[Box]:
             if ln.box[0] <= left + 3 * height and not _DAY.match(ln.words[0].text)]
 
 
+def missing_date_cells(lines: list[Line]) -> list[tuple[int, Box]]:
+    """On a list that types its dates at the start of each row ("Nov. 11"), the place of the date
+    beside each row that starts where the subjects do: (line, box). The page read drops a date
+    here and there. (Beside a wrapped line the place is empty, so reading it finds nothing.)"""
+    dated = [(ln, m) for ln in lines if (m := _ROW.match(ln.text)) and _edit1(m["mon"].lower()[:3]) and _day(m["day"])]
+    if len(dated) < 0.5 * len(lines):
+        return []
+    mid = lambda values: sorted(values)[len(values) // 2]
+    ends = [ln.words[k - 1].box[2] for ln, m in dated if (k := len(ln.text[:m.start("rest")].split()))]
+    starts = [ln.words[k].box[0] for ln, m in dated if (k := len(ln.text[:m.start("rest")].split())) < len(ln.words)]
+    if not starts:
+        return []
+    height = _height(lines)
+    left, right, edge = mid([ln.box[0] for ln, _ in dated]), mid(ends), mid(starts)
+    top = dated[0][0].box[1]
+    return [(i, (max(round(left - height), 0), ln.box[1], round(min(right + height, edge - height / 2)), ln.box[3]))
+            for i, ln in enumerate(lines) if ln.box[1] > top and abs(ln.box[0] - edge) <= 2 * height]
+
+
+def is_date_cell(words: list[Word]) -> bool:
+    """Do these words, read in a date's place, make a date: a month (a letter may be off) and a day?"""
+    m = _ROW.match(" ".join(w.text for w in words))
+    return bool(m and _edit1(m["mon"].lower()[:3]) and _day(m["day"]) and not re.search(r"\w", m["rest"]))
+
+
 def _additional_x(lines: list[Line], head: int | None) -> int | None:
     if head is None:
         return None
@@ -380,6 +419,7 @@ def _tidy(subject: str) -> str:
     # and a closing full stop belong to the subject.
     subject = re.sub(r"^[^\w\"“(\[]+\s", "", subject)
     subject = re.sub(r"\s[^\w\"”)\].!?]+$", "", subject)
+    subject = re.sub(r"(?<=\s)[-–—_~]\s+(?=[-–—]\s)", "", subject)  # a speck beside a typed dash ("Zupparo — - ROTC")
     return re.sub(r"\s+", " ", subject).strip()
 
 
@@ -452,6 +492,7 @@ def _rows(page_no: int, lines: list[Line], month: str | None, default_month: str
     read: list[tuple[int, _Row]] = []  # each line's top and its reading
     starts: list[int] = []  # where each line's subject starts
     ends: list[int] = []  # and where it ends
+    subjects: list[list[Word]] = []  # and its words
     for i, ln in enumerate(lines[start:], start):
         words = _subject_words(ln, additional_x, height, info_left)
         text = " ".join(w.text for w in words).strip()
@@ -462,9 +503,20 @@ def _rows(page_no: int, lines: list[Line], month: str | None, default_month: str
         skip = len(row.printed.split())  # the subject starts after the printed date
         starts.append(words[skip].box[0] if skip < len(words) else words[0].box[0])
         ends.append(words[-1].box[2])
+        subjects.append(words[skip:] if skip < len(words) else words)
     limit, pitch = _wrap_limit(read, height), _entry_pitch(read)
     dated = sorted(x for x, (_, r) in zip(starts, read) if r.abbr or r.day)
     edge = dated[len(dated) // 4] if dated else None  # where the subjects start
+    for i, ((_, row), words) in enumerate(zip(read, subjects)):
+        # The rest of a garbled date ("Nove 2" + ",1 L970") stands left of where the subjects start.
+        k = 0
+        while edge and row.abbr and k < len(words) - 1 and words[k].box[2] < edge \
+                and (re.search(r"\d", words[k].text) or not re.search(r"\w", words[k].text)):
+            k += 1
+        if k:
+            rest = words[k:]
+            row.subject, row.min_conf = _tidy(" ".join(w.text for w in rest)), min(w.conf for w in rest)
+            row.word_confs, starts[i] = _confs(rest), rest[0].box[0]
     widest = sorted(ends)[int(0.9 * (len(ends) - 1))] if ends else 0  # where the longest subjects end
     rows: list[_Row] = []
     last_top, last_end, last_wrapped = 0, 0, False  # the last line of the entry above: top, right end, a wrap?
@@ -502,9 +554,16 @@ def is_unfinished(subject: str) -> bool:
 
 
 def _entry_pitch(read: list[tuple[int, _Row]]) -> float | None:
-    """The usual spacing between entries: from each dated line back to the line above."""
+    """How close an undated line must be to pass for a wrap: the usual spacing between entries
+    (from each dated line back to the line above), or clearly closer on an evenly typed list."""
     pitches = sorted(t - p for (p, _), (t, r) in zip(read, read[1:]) if r.abbr or r.day)
-    return pitches[len(pitches) // 2] if pitches else None
+    return pitches[len(pitches) // 2] * _pitch_slack(pitches) if pitches else None
+
+
+def _pitch_slack(pitches: list[int]) -> float:
+    """pitches: sorted. Evenly typed lines still measure a pixel or two apart."""
+    n = len(pitches)
+    return PITCH_SLACK if pitches[3 * n // 4] - pitches[n // 4] <= EVEN_PITCH * pitches[n // 2] else 1.0
 
 
 def _wrap_limit(read: list[tuple[int, _Row]], height: float) -> float | None:
@@ -517,7 +576,7 @@ def _wrap_limit(read: list[tuple[int, _Row]], height: float) -> float | None:
     if not pitches:
         return None
     packed = pitches[len(pitches) // 4] < SINGLE_SPACED * height
-    return pitches[len(pitches) // 2] * (1.0 if packed else WRAP_PITCH)
+    return pitches[len(pitches) // 2] * (_pitch_slack(pitches) if packed else WRAP_PITCH)
 
 
 def _row(page_no: int, i: int, ln: Line, text: str, month: str | None, height: float) -> _Row:

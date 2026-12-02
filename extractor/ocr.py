@@ -86,6 +86,19 @@ def check_tesseract() -> None:
             "with your real install path, then open a new PowerShell window.")
 
 
+@lru_cache(maxsize=None)
+def installed_languages() -> frozenset[str]:
+    """The languages this Tesseract has data for (a default install has English and OSD only)."""
+    proc = subprocess.run([TESSERACT, "--list-langs"], capture_output=True, check=False)
+    lines = (proc.stdout + b"\n" + proc.stderr).decode(errors="replace").splitlines()
+    return frozenset(ln.strip() for ln in lines if re.fullmatch(r"[\w/.-]+", ln.strip()))  # not the heading
+
+
+def language_installed(lang: str, best: bool = False) -> bool:
+    """Is there data for every part of lang ("rus+ukr"), among the best models too if those are used?"""
+    return all(part in installed_languages() for part in lang.split("+")) or best and best_model_available(lang)
+
+
 def _png_bytes(img: Image.Image) -> bytes:
     buf = io.BytesIO()
     img.save(buf, format="PNG")

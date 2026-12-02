@@ -98,6 +98,9 @@ def test_folder_with_list_page_and_two_page_release(tmp_path):
     assert c["subject"] == "" and c["subject_match"] == "none" and "no subject found" not in c["review_reasons"]
     unmatched = list(csv.DictReader(open(tmp_path / "r_unmatched_subjects.csv", newline="")))
     assert [u["subject"] for u in unmatched] == ["Football schedule"]
+    log = (tmp_path / "r_log.txt").read_text()
+    assert "list1.png p1: list" in log and "tesseract --list-langs:" in log and "| TVR Transportation |" in log
+    assert (tmp_path / "r_log.txt").stat().st_mode & 0o077 == 0
 
 
 def test_one_pdf_holding_the_whole_folder(tmp_path):

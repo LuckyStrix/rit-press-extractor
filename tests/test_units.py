@@ -502,3 +502,9 @@ def test_the_layout_model_disagreeing_on_the_article_start_doubts_the_words_not_
     reading = read_fields("tesseract", lines, "en", start=BodyStart(2, 0, None, [DISAGREE_FLAG]))
     assert reading.date.iso == "1970-11-02" and reading.date_flags == []
     assert DISAGREE_FLAG in reading.word_flags
+
+
+def test_a_month_typed_with_letters_swapped_is_read_and_flagged():
+    found, = parse_dates_in_line(mkline_at("Novmeber 9, 1970", 100, 100), 0)
+    assert found.iso == "1970-11-09" and "taken as November" in found.flags[0]
+    assert not parse_dates_in_line(mkline_at("Volume 9, 1970", 100, 100), 0)
